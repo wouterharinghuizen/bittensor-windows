@@ -118,6 +118,10 @@ def test_keyfile_class_roundtrip(tmp_path: Path) -> None:
     assert restored.ss58_address == keypair.ss58_address
 
 
+@pytest.mark.skipif(
+    os.name != "posix",
+    reason="POSIX mode bits; Windows keyfiles rely on the profile directory's inherited ACL",
+)
 def test_keyfile_written_owner_only(tmp_path: Path) -> None:
     """Key material is written 0600 (and its dir 0700) even under a wide-open umask."""
     path = tmp_path / "wallets" / "golden" / "hotkeys" / "hotkey"

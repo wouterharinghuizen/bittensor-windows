@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import stat
 from pathlib import Path
 
@@ -181,6 +182,10 @@ class TestVendoredAbiSync:
 
 
 class TestKeystorePermissions:
+    @pytest.mark.skipif(
+        os.name != "posix",
+        reason="POSIX mode bits; Windows keystores rely on the profile directory's inherited ACL",
+    )
     def test_write_keystore_file_is_owner_only(self, tmp_path):
         path = tmp_path / "nested" / "key"
         write_keystore_file(path, {"address": "0x" + "11" * 20, "crypto": {}})
