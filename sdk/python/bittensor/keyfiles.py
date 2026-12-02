@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import errno
 import os
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -103,7 +104,8 @@ class Keyfile:
         return f"Keyfile(path={self.path!r}, name={self.name!r})"
 
     def env_var_name(self) -> str:
-        normalized = self.path.replace(os.sep, "_").replace(".", "_")
+        # Both separators and the drive colon, so Windows paths give a usable name.
+        normalized = re.sub(r"[\\/:.]", "_", self.path)
         return f"BT_PW_{normalized.upper()}"
 
     def exists_on_device(self) -> bool:
