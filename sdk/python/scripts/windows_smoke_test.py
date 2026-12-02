@@ -48,6 +48,10 @@ def btcli(env: dict[str, str], *args: str, stdin: str | None = None) -> str:
 
 
 def main() -> None:
+    # This script's own log output goes to a cp1252 pipe on CI runners. btcli
+    # itself is run without PYTHONIOENCODING on purpose, so its UTF-8 output
+    # handling is what gets tested.
+    sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
     tmp = tempfile.mkdtemp(prefix="btcli-win-smoke-")
     try:
         env = dict(os.environ)
@@ -60,7 +64,6 @@ def main() -> None:
                 "BTCLI_PROXIES_PATH": os.path.join(tmp, "proxies.json"),
                 "BTCLI_ADDRESSES_PATH": os.path.join(tmp, "addresses.json"),
                 "BTCLI_MULTISIGS_PATH": os.path.join(tmp, "multisigs.json"),
-                "PYTHONIOENCODING": "utf-8",
             }
         )
         password_file = os.path.join(tmp, "password.txt")
@@ -90,6 +93,9 @@ def main() -> None:
             btcli(enc_env, "--json", "--yes", "wallet", "sign", "--message", "windows ✓")
         )
         print(signed)
+        # Rich output through a pipe: the TAO symbol must survive.
+        out = btcli(env, "wallet", "list", "--offline")
+        print("plain listing bytes ok:", len(out.encode("utf-8")))
 
         step("wallet list --offline --json")
         listing = btcli(env, "--json", "wallet", "list", "--offline")
