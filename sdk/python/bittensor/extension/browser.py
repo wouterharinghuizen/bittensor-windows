@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import webbrowser
+from contextlib import suppress
 from typing import Optional
 
 _KNOWN_BROWSERS = {
@@ -19,6 +20,8 @@ _KNOWN_BROWSERS = {
     "edge": "Microsoft Edge",
     "safari": "Safari",
 }
+# Windows executable names where they differ from the flag value.
+_WINDOWS_EXES = {"ff": "firefox", "google-chrome": "chrome", "edge": "msedge"}
 
 
 def resolve_extension_browser(explicit: Optional[str] = None) -> Optional[str]:
@@ -39,8 +42,11 @@ def open_bridge_page(url: str, browser: Optional[str] = None) -> None:
         subprocess.run(["open", "-a", app_name, url], check=False)
         return
 
-    for command in _linux_commands(normalized, choice):
-        path = shutil.which(command)
+    commands = _linux_commands(normalized, choice)
+    if sys.platform == "win32":
+        commands = [_windows_app_path(_WINDOWS_EXES.get(normalized, normalized))]
+    for command in commands:
+        path = command and shutil.which(command)
         if path:
             subprocess.Popen(
                 [path, url],
@@ -51,6 +57,17 @@ def open_bridge_page(url: str, browser: Optional[str] = None) -> None:
             return
 
     webbrowser.open(url)
+
+
+def _windows_app_path(name: str) -> Optional[str]:
+    """Browsers register their install path under App Paths rather than on PATH."""
+    import winreg
+
+    key = rf"Software\Microsoft\Windows\CurrentVersion\App Paths\{name}.exe"
+    for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+        with suppress(OSError):
+            return winreg.QueryValue(hive, key).strip('"')
+    return None
 
 
 def _linux_commands(normalized: str, raw: str) -> list[str]:
