@@ -110,6 +110,48 @@ jobs:
           python -m pip install pytest pytest-asyncio pytest-xdist hypothesis
           python -m pytest tests/unit -q -n auto -p no:cacheprovider
 
+  # The same unit-test command on Linux, so a Windows failure can be told
+  # apart from one that also happens upstream with this Python/dependency set.
+  linux-baseline:
+    name: Linux baseline / Python ${{ matrix.python-version }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: linux-cargo-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: linux-cargo-
+
+      - name: Build and install wheels
+        run: |
+          python -m pip install --upgrade pip "maturin>=1.7,<2.0"
+          maturin build --release -m sdk/bittensor-core-py/Cargo.toml --out dist
+          python -m pip install dist/bittensor_core-*.whl
+          python -m pip install ./sdk/python
+
+      - name: Unit tests
+        working-directory: sdk/python
+        run: |
+          python -m pip install pytest pytest-asyncio pytest-xdist hypothesis
+          python -m pytest tests/unit -q -n auto -p no:cacheprovider
+
   release:
     name: Attach wheels to release
     if: startsWith(github.ref, 'refs/tags/v')
