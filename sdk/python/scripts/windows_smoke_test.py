@@ -28,6 +28,7 @@ def step(message: str) -> None:
 
 
 def btcli(env: dict[str, str], *args: str, stdin: str | None = None) -> str:
+    """Run btcli; global flags (--json, --yes, --network) go before the subcommand."""
     print("$ btcli " + " ".join(args), flush=True)
     proc = subprocess.run(
         [sys.executable, "-m", "bittensor.cli.main", *args],
@@ -71,14 +72,14 @@ def main() -> None:
         btcli(env, "--help")
 
         step("wallet create (unencrypted coldkey)")
-        btcli(env, "wallet", "create", "--no-password", "--n-words", "12", "--yes")
+        btcli(env, "--yes", "wallet", "create", "--no-password", "--n-words", "12")
         coldkeypub = os.path.join(tmp, "wallets", "smoke", "coldkeypub.txt")
         assert os.path.isfile(coldkeypub), coldkeypub
 
         step("wallet create (password-encrypted coldkey, password piped on stdin)")
         enc_env = dict(env, BT_WALLET="smoke_enc")
         btcli(
-            enc_env, "wallet", "create", "--n-words", "12", "--yes",
+            enc_env, "--yes", "wallet", "create", "--n-words", "12",
             stdin=f"{PASSWORD}\n{PASSWORD}\n",
         )
 
@@ -86,18 +87,18 @@ def main() -> None:
 
         step("wallet sign with the encrypted coldkey (unlocked from a password file)")
         signed = json.loads(
-            btcli(enc_env, "wallet", "sign", "--message", "windows ✓", "--json", "--yes")
+            btcli(enc_env, "--json", "--yes", "wallet", "sign", "--message", "windows ✓")
         )
         print(signed)
 
         step("wallet list --offline --json")
-        listing = btcli(env, "wallet", "list", "--offline", "--json")
+        listing = btcli(env, "--json", "wallet", "list", "--offline")
         parsed = json.dumps(json.loads(listing))
         assert "smoke" in parsed and "smoke_enc" in parsed, listing
 
         if "--network" in sys.argv:
             step("subnets list on finney (asyncio + websockets)")
-            data = json.loads(btcli(env, "subnets", "list", "--network", "finney", "--json"))
+            data = json.loads(btcli(env, "--json", "--network", "finney", "subnets", "list"))
             print("subnets payload keys:", list(data)[:5] if isinstance(data, dict) else len(data))
 
         print("\nAll Windows smoke tests passed.")
