@@ -612,7 +612,11 @@ class Output:
         self._sub_diag(
             "help",
             "once stored, wipe the mnemonic from this terminal: "
-            "run `clear && printf '\\e[3J'` (or press ⌘K in macOS terminals)",
+            + (
+                "run `cls`"
+                if os.name == "nt"
+                else "run `clear && printf '\\e[3J'` (or press ⌘K in macOS terminals)"
+            ),
             console=self._out,
         )
 
