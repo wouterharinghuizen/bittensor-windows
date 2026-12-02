@@ -38,10 +38,9 @@ def masked_input(prompt: str) -> str:
     """
     with pause_live_display():
         if not sys.stdin.isatty():
-            if sys.platform == "win32":
-                # getpass on Windows always reads the console via msvcrt and
-                # ignores redirected stdin, so piped input would never arrive.
-                return _read_piped_line(prompt)
+            if sys.platform == "win32":  # getpass reads the console there, not piped stdin
+                _echo(prompt + "\n")
+                return sys.stdin.readline().rstrip("\r\n")
             return getpass.getpass(prompt)
         if sys.platform == "win32":
             return _masked_input_windows(prompt)
@@ -49,15 +48,6 @@ def masked_input(prompt: str) -> str:
             return _masked_input_posix(prompt)
         except (termios.error, OSError):
             return getpass.getpass(prompt)
-
-
-def _read_piped_line(prompt: str) -> str:
-    _echo(prompt)
-    line = sys.stdin.readline()
-    if not line:
-        raise EOFError
-    _echo("\n")
-    return line.rstrip("\r\n")
 
 
 def _erase_stars(count: int) -> None:
