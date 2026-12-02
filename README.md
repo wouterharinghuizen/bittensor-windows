@@ -50,6 +50,9 @@ Check an installation end to end with
 | Piped passwords | `getpass` reads the console, never redirected stdin, so scripted input hung | Read the line from stdin when it is not a terminal |
 | Extension bridge | `os.kill(pid, 0)` *terminates* the process on Windows, so the status check killed the bridge; the daemon also stayed tied to the console | Probe with `OpenProcess`/`GetExitCodeProcess`; spawn with `DETACHED_PROCESS` |
 | Clipboard | Only macOS/Linux clipboard tools were known | Use `clip.exe` with UTF-16 input |
+| Redirected output | Pipes and files default to cp1252, so `btcli … > file` crashed on `τ` | Write stdout/stderr as UTF-8 |
+| Per-key password env vars | Names kept the drive colon and `\`, e.g. `BT_PW_C:\…` | Map every separator to `_` (Linux names unchanged) |
+| `--extension-browser` | Looked for Linux binaries on PATH, so it always fell back to the default browser | Find the browser via the registry's App Paths |
 | Wheels | No `bittensor-core` Windows wheel on PyPI | CI builds the abi3 wheel with MSVC and tests it on CPython 3.10, 3.12 and 3.13 |
 
 Mining and validating are still best done on Linux; this fork targets wallet,
