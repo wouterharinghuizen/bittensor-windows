@@ -55,7 +55,7 @@ class Precompile:
 
 @cache
 def _load_abi(filename: str) -> list[dict]:
-    return json.loads((_ABI_DIR / filename).read_text())
+    return json.loads((_ABI_DIR / filename).read_text(encoding="utf-8"))
 
 
 # Addresses are each precompile's INDEX in subtensor's precompiles/src/*.rs.

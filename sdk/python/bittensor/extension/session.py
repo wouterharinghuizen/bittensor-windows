@@ -76,7 +76,7 @@ def _read_daemon_pid() -> Optional[int]:
     if not path.is_file():
         return None
     try:
-        pid = int(path.read_text().strip())
+        pid = int(path.read_text(encoding="utf-8").strip())
     except ValueError:
         return None
     if not _process_alive(pid):

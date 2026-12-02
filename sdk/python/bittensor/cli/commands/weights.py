@@ -42,7 +42,7 @@ def _weight_input(uids: str | None, weights: str | None, weights_file: Path | No
         if uids is not None or weights is not None:
             raise typer.BadParameter("Use --weights-file or --uids/--weights, not both.")
         try:
-            data = json.loads(weights_file.read_text())
+            data = json.loads(weights_file.read_text(encoding="utf-8"))
         except (OSError, ValueError) as exc:
             raise typer.BadParameter(f"Cannot read weights file: {exc}") from exc
         if not isinstance(data, dict):

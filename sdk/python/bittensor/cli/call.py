@@ -112,7 +112,7 @@ def _load_params(args: Optional[str], args_file: Optional[str]) -> dict:
     raw = None
     if args_file:
         try:
-            with open(args_file) as handle:
+            with open(args_file, encoding="utf-8") as handle:
                 raw = handle.read()
         except OSError as error:
             raise typer.BadParameter(

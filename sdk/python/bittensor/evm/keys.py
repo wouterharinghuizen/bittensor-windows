@@ -58,7 +58,7 @@ def keyfile_path(name: str, wallet_name: str, wallet_path: str = DEFAULT_WALLET_
 
 def _info(path: Path) -> "EvmKeyInfo | None":
     try:
-        data = json.loads(path.read_text())
+        data = json.loads(path.read_text(encoding="utf-8"))
         address = normalize_h160(str(data["address"]))
     except (OSError, ValueError, KeyError):
         return None
@@ -98,7 +98,7 @@ def write_keystore_file(path: Path, keystore: dict) -> None:
     content = json.dumps(keystore, indent=2) + "\n"
     fd = os.open(path, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, stat.S_IRUSR | stat.S_IWUSR)
     try:
-        with os.fdopen(fd, "w") as handle:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
             handle.write(content)
     except Exception:
         with contextlib.suppress(OSError):
@@ -218,7 +218,7 @@ def unlock_evm_key(
     path = keyfile_path(name, wallet_name, wallet_path)
     if not path.is_file():
         get_evm_key_info(name, wallet_name, wallet_path)  # raises with the listing
-    keystore = json.loads(path.read_text())
+    keystore = json.loads(path.read_text(encoding="utf-8"))
     resolved = _resolve_password(password, confirm=False)
     try:
         return Account.from_key(Account.decrypt(keystore, resolved))
@@ -241,4 +241,4 @@ def export_evm_key(
     path = keyfile_path(name, wallet_name, wallet_path)
     if not path.is_file():
         get_evm_key_info(name, wallet_name, wallet_path)  # raises with the listing
-    return json.loads(path.read_text())
+    return json.loads(path.read_text(encoding="utf-8"))

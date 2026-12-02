@@ -175,7 +175,7 @@ class SubmissionJournal:
             "operation": operation,
         }
         # Exclusive creation prevents an overlapping invocation from broadcasting.
-        with self.path.open("x") as file:
+        with self.path.open("x", encoding="utf-8") as file:
             json.dump(payload, file)
             file.flush()
             os.fsync(file.fileno())

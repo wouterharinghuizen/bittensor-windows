@@ -16,7 +16,7 @@ async def _serve(host: str, port: int, pid_file: Path) -> None:
     server = await run_bridge(host=host, port=port, open_browser=False)
     write_bridge_token(server.state.client_token)
     pid_file.parent.mkdir(parents=True, exist_ok=True)
-    pid_file.write_text(str(os.getpid()))
+    pid_file.write_text(str(os.getpid()), encoding="utf-8")
     stop = asyncio.Event()
 
     def _shutdown(*_args: object) -> None:

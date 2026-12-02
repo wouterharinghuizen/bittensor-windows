@@ -158,7 +158,7 @@ def resolve_wallet_password(
     path = password_file or os.getenv("BT_WALLET_PASSWORD_FILE")
     if path:
         try:
-            return Path(path).expanduser().read_text().strip()
+            return Path(path).expanduser().read_text(encoding="utf-8").strip()
         except OSError as error:
             raise ValueError(f"cannot read wallet password file {path!r}: {error}") from error
     if keychain:
@@ -719,7 +719,7 @@ class ColdkeyInfo:
 def _read_keyfile(key_file: Path) -> tuple[str | None, int | None]:
     """Read ss58 address and crypto type from a keyfile without unlocking it."""
     try:
-        data = json.loads(key_file.read_text())
+        data = json.loads(key_file.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None, None
     if not isinstance(data, dict):

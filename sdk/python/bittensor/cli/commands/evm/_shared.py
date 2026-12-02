@@ -125,7 +125,7 @@ def _address_of(app_ctx: AppContext, value: Optional[str], *, param: str) -> str
 
 def _password(app_ctx: AppContext) -> Optional[str]:
     if app_ctx.wallet_password_file:
-        return Path(app_ctx.wallet_password_file).expanduser().read_text().strip()
+        return Path(app_ctx.wallet_password_file).expanduser().read_text(encoding="utf-8").strip()
     if app_ctx.keychain_password:
         stored = macos_password.keychain_load(app_ctx.wallet_name)
         if stored:

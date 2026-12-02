@@ -65,7 +65,7 @@ def load() -> dict[str, Any]:
     if not path.is_file():
         return {}
     try:
-        data = json.loads(path.read_text())
+        data = json.loads(path.read_text(encoding="utf-8"))
     except json.JSONDecodeError:
         # Preserve the corrupt file instead of letting a later save() silently
         # overwrite whatever was in it.
@@ -87,7 +87,7 @@ def save(data: dict[str, Any]) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".tmp")
     try:
-        tmp.write_text(json.dumps(dict(sorted(data.items())), indent=2) + "\n")
+        tmp.write_text(json.dumps(dict(sorted(data.items())), indent=2) + "\n", encoding="utf-8")
         os.replace(tmp, path)
     except BaseException:
         tmp.unlink(missing_ok=True)
@@ -144,7 +144,7 @@ def load_proxies() -> list[dict[str, Any]]:
     if not path.is_file():
         return []
     try:
-        data = json.loads(path.read_text())
+        data = json.loads(path.read_text(encoding="utf-8"))
     except (json.JSONDecodeError, OSError):
         return []
     return data if isinstance(data, list) else []
@@ -153,7 +153,7 @@ def load_proxies() -> list[dict[str, Any]]:
 def save_proxies(entries: list[dict[str, Any]]) -> Path:
     path = proxies_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(entries, indent=2) + "\n")
+    path.write_text(json.dumps(entries, indent=2) + "\n", encoding="utf-8")
     return path
 
 
@@ -217,7 +217,7 @@ def load_addresses() -> list[dict[str, Any]]:
     if not path.is_file():
         return []
     try:
-        data = json.loads(path.read_text())
+        data = json.loads(path.read_text(encoding="utf-8"))
     except (json.JSONDecodeError, OSError):
         return []
     return data if isinstance(data, list) else []
@@ -226,7 +226,7 @@ def load_addresses() -> list[dict[str, Any]]:
 def save_addresses(entries: list[dict[str, Any]]) -> Path:
     path = addresses_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(entries, indent=2) + "\n")
+    path.write_text(json.dumps(entries, indent=2) + "\n", encoding="utf-8")
     return path
 
 
@@ -279,7 +279,7 @@ def load_multisigs() -> list[dict[str, Any]]:
     if not path.is_file():
         return []
     try:
-        data = json.loads(path.read_text())
+        data = json.loads(path.read_text(encoding="utf-8"))
     except (json.JSONDecodeError, OSError):
         return []
     return data if isinstance(data, list) else []
@@ -288,7 +288,7 @@ def load_multisigs() -> list[dict[str, Any]]:
 def save_multisigs(entries: list[dict[str, Any]]) -> Path:
     path = multisigs_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(entries, indent=2) + "\n")
+    path.write_text(json.dumps(entries, indent=2) + "\n", encoding="utf-8")
     return path
 
 
@@ -335,7 +335,7 @@ def load_multisig_cache() -> dict[str, Any]:
     if not path.is_file():
         return {}
     try:
-        data = json.loads(path.read_text())
+        data = json.loads(path.read_text(encoding="utf-8"))
     except (json.JSONDecodeError, OSError):
         return {}
     return data if isinstance(data, dict) else {}
@@ -344,7 +344,7 @@ def load_multisig_cache() -> dict[str, Any]:
 def save_multisig_cache(data: dict[str, Any]) -> Path:
     path = multisig_cache_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(dict(sorted(data.items())), indent=2) + "\n")
+    path.write_text(json.dumps(dict(sorted(data.items())), indent=2) + "\n", encoding="utf-8")
     return path
 
 
@@ -363,7 +363,7 @@ def _load_subnet_names_file() -> dict[str, Any]:
     if not path.is_file():
         return {}
     try:
-        data = json.loads(path.read_text())
+        data = json.loads(path.read_text(encoding="utf-8"))
     except (json.JSONDecodeError, OSError):
         return {}
     return data if isinstance(data, dict) else {}
@@ -405,7 +405,7 @@ def save_subnet_names(network: str, names: dict[int, str]) -> Path:
     }
     path = subnet_names_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, indent=2) + "\n")
+    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
     return path
 
 
@@ -424,7 +424,7 @@ def _load_token_symbols_file() -> dict[str, Any]:
     if not path.is_file():
         return {}
     try:
-        data = json.loads(path.read_text())
+        data = json.loads(path.read_text(encoding="utf-8"))
     except (json.JSONDecodeError, OSError):
         return {}
     return data if isinstance(data, dict) else {}
@@ -466,7 +466,7 @@ def save_token_symbols(network: str, symbols: dict[int, str]) -> Path:
     }
     path = token_symbols_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, indent=2) + "\n")
+    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
     return path
 
 
