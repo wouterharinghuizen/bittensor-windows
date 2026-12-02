@@ -22,15 +22,16 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  # openssl-src (vendored OpenSSL for fernet) needs a full Perl; the Git for
-  # Windows perl that can shadow it on PATH lacks the modules Configure uses.
-  OPENSSL_SRC_PERL: C:\Strawberry\perl\bin\perl.exe
 
 jobs:
   build:
     name: Build wheels
     runs-on: windows-latest
     timeout-minutes: 120
+    env:
+      # openssl-src (vendored OpenSSL for fernet) needs a full Perl; the Git for
+      # Windows perl that can shadow it on PATH lacks the modules Configure uses.
+      OPENSSL_SRC_PERL: C:\Strawberry\perl\bin\perl.exe
     defaults:
       run:
         shell: pwsh
