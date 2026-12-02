@@ -169,7 +169,11 @@ class Keyfile:
         tmp = Path(temporary)
         try:
             try:
-                os.fchmod(fd, 0o600)
+                # os.fchmod does not exist on Windows before Python 3.13. There
+                # the file is created under the user's profile and inherits an
+                # ACL that already limits access to that user.
+                if hasattr(os, "fchmod"):
+                    os.fchmod(fd, 0o600)
                 remaining = memoryview(data)
                 while remaining:
                     written = os.write(fd, remaining)
