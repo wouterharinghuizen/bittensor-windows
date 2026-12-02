@@ -64,11 +64,39 @@ def _parse_bridge_target(bridge_url: Optional[str]) -> tuple[str, int]:
 
 
 def _process_alive(pid: int) -> bool:
+    if sys.platform == "win32":
+        return _process_alive_windows(pid)
     try:
         os.kill(pid, 0)
     except OSError:
         return False
     return True
+
+
+def _process_alive_windows(pid: int) -> bool:
+    # os.kill(pid, 0) is not a liveness probe on Windows: any signal other
+    # than CTRL_C_EVENT/CTRL_BREAK_EVENT calls TerminateProcess, so it would
+    # kill the bridge it was meant to check. Ask the kernel instead.
+    import ctypes
+    from ctypes import wintypes
+
+    process_query_limited_information = 0x1000
+    still_active = 259
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    kernel32.GetExitCodeProcess.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+    kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    handle = kernel32.OpenProcess(process_query_limited_information, False, pid)
+    if not handle:
+        return False
+    try:
+        exit_code = wintypes.DWORD()
+        if not kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code)):
+            return False
+        return exit_code.value == still_active
+    finally:
+        kernel32.CloseHandle(handle)
 
 
 def _read_daemon_pid() -> Optional[int]:
@@ -128,12 +156,22 @@ def start_bridge_daemon(
         "--pid-file",
         str(pid_path),
     ]
+    if sys.platform == "win32":
+        # start_new_session is POSIX-only; on Windows detach from the console
+        # so the bridge survives the terminal closing and ignores its Ctrl+C.
+        detach = {
+            "creationflags": subprocess.DETACHED_PROCESS
+            | subprocess.CREATE_NEW_PROCESS_GROUP
+            | subprocess.CREATE_NO_WINDOW
+        }
+    else:
+        detach = {"start_new_session": True}
     subprocess.Popen(
         command,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
-        start_new_session=True,
+        **detach,
     )
 
 
