@@ -26,7 +26,8 @@ def test_short_writes_publish_only_the_complete_keyfile(tmp_path, monkeypatch):
     monkeypatch.setattr(os, "write", short_write)
     Keyfile(path)._write_data(payload, overwrite=True)
     assert path.read_bytes() == payload
-    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    if os.name == "posix":  # Windows has no POSIX mode bits
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
     assert list(tmp_path.iterdir()) == [path]
 
 

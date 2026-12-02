@@ -53,6 +53,7 @@ def test_declining_second_overwrite_preserves_both_keyfiles(tmp_path, monkeypatc
 
 # Regression invariant: second publication sync failure restores both keyfiles.
 # PROTECTED_REGRESSION: changes require explicit human approval.
+@pytest.mark.skipif(os.name != "posix", reason="directory fsync is POSIX-only")
 @pytest.mark.parametrize("role", ["coldkey", "hotkey"])
 @pytest.mark.parametrize("crypto", [CRYPTO_SR25519, CRYPTO_MLDSA65_FIXED])
 def test_second_publication_sync_failure_restores_both_keyfiles(
@@ -78,6 +79,43 @@ def test_second_publication_sync_failure_restores_both_keyfiles(
         _regenerate(wallet, role, crypto, 32, overwrite=True)
 
     assert directory_syncs == 2
+    assert (Path(private.path).read_bytes(), Path(public.path).read_bytes()) == previous
+    assert private.get_keypair().ss58_address == public.get_keypair().ss58_address
+    assert not list(Path(private.path).parent.glob(".wallet-backup.*"))
+
+
+@pytest.mark.parametrize("role", ["coldkey", "hotkey"])
+@pytest.mark.parametrize("crypto", [CRYPTO_SR25519, CRYPTO_MLDSA65_FIXED])
+def test_second_publication_replace_failure_restores_both_keyfiles(
+    tmp_path, monkeypatch, role, crypto
+):
+    """Portable counterpart of the directory-fsync variant above.
+
+    Windows has no directory handle to fsync, so that injection point is never
+    reached there. Failing the second keyfile replace exercises the same
+    rollback on every platform.
+    """
+    wallet = Wallet("pair", path=str(tmp_path))
+    _regenerate(wallet, role, crypto, 31, overwrite=True)
+    private, public = _files(wallet, role)
+    previous = (Path(private.path).read_bytes(), Path(public.path).read_bytes())
+    replace = os.replace
+    published = []
+
+    def fail_second_publication(src, dst, *args, **kwargs):
+        if Path(dst) in (Path(private.path), Path(public.path)) and ".wallet-backup." not in str(
+            src
+        ):
+            published.append(dst)
+            if len(published) == 2:
+                raise OSError(errno.EIO, "injected second publication failure")
+        return replace(src, dst, *args, **kwargs)
+
+    monkeypatch.setattr(os, "replace", fail_second_publication)
+    with pytest.raises(OSError, match="injected second publication failure"):
+        _regenerate(wallet, role, crypto, 32, overwrite=True)
+
+    assert len(published) == 2
     assert (Path(private.path).read_bytes(), Path(public.path).read_bytes()) == previous
     assert private.get_keypair().ss58_address == public.get_keypair().ss58_address
     assert not list(Path(private.path).parent.glob(".wallet-backup.*"))
