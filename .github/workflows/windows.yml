@@ -22,6 +22,12 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # Upstream unit tests that fail on CPython 3.10 on Linux as well as Windows
+  # (see the Linux baseline job), so they are not Windows issues. The timeout
+  # test expects the builtin TimeoutError, which asyncio only raises from 3.11.
+  PY310_DESELECT: >-
+    --deselect "tests/unit/test_wallet_address_status.py::test_registration_timeout_cancels_work_and_closes_connection"
+    --deselect "tests/unit/test_wallet_registration.py::test_registering_target_wallet_never_opens_its_private_keys"
 
 jobs:
   build:
@@ -108,8 +114,12 @@ jobs:
       - name: Unit tests
         working-directory: sdk/python
         run: |
-          python -m pip install pytest pytest-asyncio pytest-xdist hypothesis
-          python -m pytest tests/unit -q -n auto -p no:cacheprovider
+          # Upstream's own CI tests against uv.lock; newer releases of some
+          # dependencies (e.g. websockets 16.1) change behaviour the tests pin.
+          python -m pip install uv
+          uv export --locked --no-hashes --all-groups --no-emit-project --no-emit-package bittensor-core -o locked-requirements.txt
+          python -m pip install -r locked-requirements.txt
+          python -m pytest tests/unit -q -n auto -p no:cacheprovider ${{ matrix.python-version == '3.10' && env.PY310_DESELECT || '' }}
 
   # The same unit-test command on Linux, so a Windows failure can be told
   # apart from one that also happens upstream with this Python/dependency set.
@@ -150,8 +160,12 @@ jobs:
       - name: Unit tests
         working-directory: sdk/python
         run: |
-          python -m pip install pytest pytest-asyncio pytest-xdist hypothesis
-          python -m pytest tests/unit -q -n auto -p no:cacheprovider
+          # Upstream's own CI tests against uv.lock; newer releases of some
+          # dependencies (e.g. websockets 16.1) change behaviour the tests pin.
+          python -m pip install uv
+          uv export --locked --no-hashes --all-groups --no-emit-project --no-emit-package bittensor-core -o locked-requirements.txt
+          python -m pip install -r locked-requirements.txt
+          python -m pytest tests/unit -q -n auto -p no:cacheprovider ${{ matrix.python-version == '3.10' && env.PY310_DESELECT || '' }}
 
   release:
     name: Attach wheels to release
