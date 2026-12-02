@@ -1246,9 +1246,12 @@ def test_cli_explains_rule_violations_before_submitting(emission_cli):
         "40%",
     )
     assert result.exit_code == 2, result.output
-    assert "OwnerEmissionAboveMaximum" in result.output
-    assert "may be at" in result.output and "33.00%" in result.output
-    assert "allowed on subnet 1 right now: owner 0.00% to 33.00%" in result.output
+    # Rich wraps human output to the console width, which differs by platform
+    # (legacy Windows consoles drop a column), so compare with wrapping undone.
+    text = " ".join(result.output.split())
+    assert "OwnerEmissionAboveMaximum" in text
+    assert "may be at" in text and "33.00%" in text
+    assert "allowed on subnet 1 right now: owner 0.00% to 33.00%" in text
     assert emission_cli.submissions == []
 
     too_low = invoke(
