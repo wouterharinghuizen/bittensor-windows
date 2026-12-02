@@ -19,6 +19,7 @@ _CLIPBOARD_COMMANDS: tuple[tuple[str, ...], ...] = (
     ("wl-copy",),
     ("xclip", "-selection", "clipboard"),
     ("xsel", "--clipboard", "--input"),
+    ("clip",),  # Windows
 )
 
 
@@ -46,9 +47,12 @@ def copy_to_clipboard(text: str) -> bool:
         if shutil.which(command[0]) is None:
             continue
         try:
+            # clip.exe reads the OEM code page unless it detects UTF-16; a BOM
+            # would end up in the clipboard, so send bare UTF-16-LE.
+            payload = text.encode("utf-16-le") if command[0] == "clip" else text.encode()
             subprocess.run(
                 command,
-                input=text.encode(),
+                input=payload,
                 check=True,
                 capture_output=True,
                 timeout=10,
