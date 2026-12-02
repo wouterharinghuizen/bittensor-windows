@@ -553,9 +553,26 @@ def _warn_if_legacy_config() -> None:
         marker.touch()
 
 
+def _use_utf8_stdio() -> None:
+    """Write UTF-8 when stdout/stderr are redirected on Windows.
+
+    An interactive Windows console already gets UTF-8, but a pipe or file
+    falls back to the ANSI code page (cp1252), which cannot encode the TAO
+    symbol or the box-drawing characters btcli prints, so `btcli ... > out`
+    or `--json | jq` crashed with UnicodeEncodeError.
+    """
+    if sys.platform != "win32":
+        return
+    for stream in (sys.stdout, sys.stderr):
+        encoding = (getattr(stream, "encoding", None) or "").lower().replace("-", "")
+        if encoding != "utf8" and hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
+
+
 def main() -> None:
     from bittensor.wallets import is_bittensor_address
 
+    _use_utf8_stdio()
     _warn_if_legacy_cli_installed()
     _warn_if_legacy_config()
     argv = sys.argv[1:]
