@@ -8,6 +8,14 @@ Upstream supports Linux and macOS only: PyPI has no Windows wheel for the
 This fork fixes those parts and builds Windows wheels in CI. Everything else
 tracks upstream unchanged.
 
+> [!WARNING]
+> **Use at your own risk.** This is a personal project I made for myself and
+> share as-is. I don't spend much time reviewing the underlying libraries: I
+> scan dependency updates for anything malicious, but I can't guarantee that
+> nothing harmful ever slips through. btcli handles wallet keys and funds, so
+> please be careful if you use it, and review the code and dependencies
+> yourself before trusting it with anything valuable.
+
 ## Install on Windows
 
 You need Python 3.10–3.13 (64-bit) from [python.org](https://www.python.org/downloads/windows/).
