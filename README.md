@@ -1,3 +1,67 @@
+# Bittensor for Windows
+
+A fork of the [Bittensor monorepo](https://github.com/RaoFoundation/subtensor)
+that runs the Python SDK and **`btcli` natively on Windows — no WSL needed**.
+
+Upstream supports Linux and macOS only: PyPI has no Windows wheel for the
+`bittensor-core` Rust extension, and several parts of the SDK assume POSIX.
+This fork fixes those parts and builds Windows wheels in CI. Everything else
+tracks upstream unchanged.
+
+## Install on Windows
+
+You need Python 3.10–3.13 (64-bit) from [python.org](https://www.python.org/downloads/windows/).
+
+**From a release (recommended).** Download the two wheels from the latest
+[release](https://github.com/wouterharinghuizen/bittensor-windows/releases/latest)
+(`bittensor_core-*-win_amd64.whl` and `bittensor-*-py3-none-any.whl`), then:
+
+```powershell
+py -m venv $HOME\.bittensor\venv
+& $HOME\.bittensor\venv\Scripts\Activate.ps1
+pip install .\bittensor_core-*-win_amd64.whl
+pip install .\bittensor-*-py3-none-any.whl
+btcli --version
+```
+
+**From source.** Install [Rust](https://rustup.rs) and the
+[Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/)
+("Desktop development with C++") plus [Strawberry Perl](https://strawberryperl.com)
+(needed to build the vendored OpenSSL), then from a clone of this repository:
+
+```powershell
+$env:OPENSSL_SRC_PERL = "C:\Strawberry\perl\bin\perl.exe"
+pip install "maturin>=1.7,<2.0"
+maturin build --release -m sdk/bittensor-core-py/Cargo.toml --out dist
+pip wheel ./sdk/python --no-deps -w dist
+pip install (Get-ChildItem dist\bittensor_core-*.whl).FullName
+pip install (Get-ChildItem dist\bittensor-*.whl).FullName
+```
+
+Check an installation end to end with
+`python sdk/python/scripts/windows_smoke_test.py --network`.
+
+## What this fork changes
+
+| Area | Problem on Windows | Fix |
+| --- | --- | --- |
+| Keyfiles | `os.fchmod` does not exist before Python 3.13, so creating any wallet or key crashed | Skip the chmod; files under the user profile inherit an owner-only ACL |
+| Text files | Default encoding is cp1252, so config, keystore and password files with non-ASCII text broke | Read and write as UTF-8 explicitly |
+| Piped passwords | `getpass` reads the console, never redirected stdin, so scripted input hung | Read the line from stdin when it is not a terminal |
+| Extension bridge | `os.kill(pid, 0)` *terminates* the process on Windows, so the status check killed the bridge; the daemon also stayed tied to the console | Probe with `OpenProcess`/`GetExitCodeProcess`; spawn with `DETACHED_PROCESS` |
+| Clipboard | Only macOS/Linux clipboard tools were known | Use `clip.exe` with UTF-16 input |
+| Wheels | No `bittensor-core` Windows wheel on PyPI | CI builds the abi3 wheel with MSVC and tests it on CPython 3.10, 3.12 and 3.13 |
+
+Mining and validating are still best done on Linux; this fork targets wallet,
+staking, transfer, subnet and governance work from a Windows machine.
+
+## License
+
+Same as upstream: Apache-2.0 (see [LICENSE](./LICENSE)). All upstream history
+and authorship are preserved; the Windows changes are separate commits on top.
+
+---
+
 ```commandline             _      _
 ███████╗██╗   ██╗██████╗ ████████╗███████╗███╗   ██╗███████╗ ██████╗ ██████╗
 ██╔════╝██║   ██║██╔══██╗╚══██╔══╝██╔════╝████╗  ██║██╔════╝██╔═══██╗██╔══██╗
