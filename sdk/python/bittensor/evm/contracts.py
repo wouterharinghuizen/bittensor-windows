@@ -59,7 +59,7 @@ def _extract_bytecode(payload: Any) -> "str | None":
 def load_artifact(path: "str | Path") -> ContractArtifact:
     """Read a contract artifact: Hardhat/Foundry JSON, ABI array, or .bin hex."""
     file = Path(path).expanduser()
-    text = file.read_text(encoding="utf-8").strip()
+    text = file.read_text(encoding="utf-8-sig").strip()
     source = str(file)
 
     if not text.lstrip().startswith(("{", "[")):

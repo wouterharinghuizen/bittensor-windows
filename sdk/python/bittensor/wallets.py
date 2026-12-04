@@ -158,7 +158,7 @@ def resolve_wallet_password(
     path = password_file or os.getenv("BT_WALLET_PASSWORD_FILE")
     if path:
         try:
-            return Path(path).expanduser().read_text(encoding="utf-8").strip()
+            return Path(path).expanduser().read_text(encoding="utf-8-sig").strip()
         except OSError as error:
             raise ValueError(f"cannot read wallet password file {path!r}: {error}") from error
     if keychain:

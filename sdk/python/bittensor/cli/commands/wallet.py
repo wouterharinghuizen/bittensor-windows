@@ -251,7 +251,7 @@ def _resolve_coldkey_source(
         if not keystore_path.is_file():
             app_ctx.output.error(f"JSON file does not exist: {expanded}")
             raise typer.Exit(2)
-        json_data = keystore_path.read_text(encoding="utf-8")
+        json_data = keystore_path.read_text(encoding="utf-8-sig")
         if not json_password:
             if not interactive(app_ctx):
                 app_ctx.output.error(

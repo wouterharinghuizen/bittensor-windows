@@ -124,7 +124,7 @@ def key_import(
     keystore_json = None
     if keystore is not None:
         try:
-            keystore_json = Path(keystore).expanduser().read_text(encoding="utf-8")
+            keystore_json = Path(keystore).expanduser().read_text(encoding="utf-8-sig")
         except OSError as error:
             app_ctx.output.error(f"cannot read keystore file {keystore!r}: {error}")
             raise typer.Exit(1)
