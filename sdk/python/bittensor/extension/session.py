@@ -66,15 +66,16 @@ def _parse_bridge_target(bridge_url: Optional[str]) -> tuple[str, int]:
 def _process_alive(pid: int) -> bool:
     if sys.platform == "win32":
         # os.kill(pid, 0) calls TerminateProcess on Windows; read the exit code instead.
-        import ctypes
+        import _winapi
 
-        kernel32 = ctypes.windll.kernel32
-        kernel32.OpenProcess.restype = ctypes.c_void_p
-        handle = ctypes.c_void_p(kernel32.OpenProcess(0x1000, False, pid))  # QUERY_LIMITED
-        code = ctypes.c_ulong()
-        ok = handle.value and kernel32.GetExitCodeProcess(handle, ctypes.byref(code))
-        kernel32.CloseHandle(handle)
-        return bool(ok) and code.value == 259  # STILL_ACTIVE
+        try:
+            handle = _winapi.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        except OSError as error:
+            return error.winerror == 5  # access denied: it exists, owned by someone else
+        try:
+            return _winapi.GetExitCodeProcess(handle) == _winapi.STILL_ACTIVE
+        finally:
+            _winapi.CloseHandle(handle)
     try:
         os.kill(pid, 0)
     except OSError:
@@ -103,6 +104,10 @@ def _port_in_use(host: str, port: int) -> bool:
         return probe.connect_ex((host, port)) == 0
 
 
+def _port_owner_command(port: int) -> str:
+    return f"netstat -ano | findstr :{port}" if os.name == "nt" else f"lsof -nP -i :{port}"
+
+
 def start_bridge_daemon(
     *,
     host: str = DEFAULT_BRIDGE_HOST,
@@ -120,7 +125,7 @@ def start_bridge_daemon(
         raise BridgeError(
             f"cannot start the extension bridge: {host}:{port} is already in use by "
             "another process — likely a bridge from a different environment "
-            f"(`lsof -nP -i :{port}` shows it; stop it with `btcli misc extension stop` "
+            f"(`{_port_owner_command(port)}` shows it; stop it with `btcli misc extension stop` "
             "from that environment or kill the pid), or run this bridge elsewhere "
             f"with --extension-bridge http://{host}:{port + 1} (BT_EXTENSION_BRIDGE)"
         )

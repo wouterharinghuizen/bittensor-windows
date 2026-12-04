@@ -43,8 +43,9 @@ def open_bridge_page(url: str, browser: Optional[str] = None) -> None:
         return
 
     commands = _linux_commands(normalized, choice)
-    if sys.platform == "win32":
-        commands = [_windows_app_path(_WINDOWS_EXES.get(normalized, normalized))]
+    if sys.platform == "win32":  # registered install path first, then PATH or a full path
+        exe = _WINDOWS_EXES.get(normalized, choice.strip())
+        commands = [_windows_app_path(exe), exe]
     for command in commands:
         path = command and shutil.which(command)
         if path:
