@@ -20,17 +20,19 @@ tracks upstream unchanged.
 
 You need Python 3.10–3.13 (64-bit) from [python.org](https://www.python.org/downloads/windows/).
 
-**From a release (recommended).** Download the two wheels from the latest
-[release](https://github.com/wouterharinghuizen/bittensor-windows/releases/latest)
-(`bittensor_core-*-win_amd64.whl` and `bittensor-*-py3-none-any.whl`), then:
+**From a release (recommended).** Each release has a `requirements.txt` that
+pins the two wheels and every dependency by SHA-256, so pip installs exactly
+the audited set and nothing else:
 
 ```powershell
 py -m venv $HOME\.bittensor\venv
-& $HOME\.bittensor\venv\Scripts\Activate.ps1
-pip install .\bittensor_core-*-win_amd64.whl
-pip install .\bittensor-*-py3-none-any.whl
-btcli --version
+& $HOME\.bittensor\venv\Scripts\python.exe -m pip install --require-hashes -r https://github.com/wouterharinghuizen/bittensor-windows/releases/latest/download/requirements.txt
+& $HOME\.bittensor\venv\Scripts\btcli.exe --version
 ```
+
+To check that a release file was built by this repository's CI from its
+public source, download it and run
+`gh attestation verify <file> --repo wouterharinghuizen/bittensor-windows`.
 
 **From source.** Install [Rust](https://rustup.rs) and the
 [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/)
@@ -39,28 +41,57 @@ btcli --version
 
 ```powershell
 $env:OPENSSL_SRC_PERL = "C:\Strawberry\perl\bin\perl.exe"
-pip install "maturin>=1.7,<2.0"
-maturin build --release -m sdk/bittensor-core-py/Cargo.toml --out dist
-pip wheel ./sdk/python --no-deps -w dist
-pip install (Get-ChildItem dist\bittensor_core-*.whl).FullName
-pip install (Get-ChildItem dist\bittensor-*.whl).FullName
+pip install --require-hashes -r .github/ci-tools.txt
+maturin build --release --locked -m sdk/bittensor-core-py/Cargo.toml --out dist
+pip wheel ./sdk/python --no-deps --no-build-isolation -w dist
+uv export --project sdk/python --locked --no-dev --no-emit-project --no-emit-package bittensor-core -o dist/requirements-runtime.txt
+pip install --require-hashes -r dist/requirements-runtime.txt
+pip install --no-deps (Get-ChildItem dist\*.whl).FullName
 ```
 
 Check an installation end to end with
 `python sdk/python/scripts/windows_smoke_test.py --network`.
 
+**Wallets made with an earlier release** keep the permissions they were
+created with. Under your user profile (the default) those are already
+private. For a wallet folder elsewhere, lock it to your account once (by SID,
+since a bare user name can resolve to a same-named computer); everything
+inside inherits it:
+
+```powershell
+$me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+icacls "D:\path\to\wallets" /inheritance:r /grant:r "*${me}:(OI)(CI)F"
+```
+
+## Supply chain
+
+- Installs are hash-pinned (above). A compromised or hijacked new release of
+  any dependency is refused instead of installed.
+- CI pins actions to commit SHAs, build tools to SHA-256 hashes and Rust crates
+  to `Cargo.lock`.
+- Every build, and a weekly run, checks each shipped Python package and each
+  Rust crate compiled into `bittensor-core` against [OSV](https://osv.dev),
+  which includes reports of known malicious packages. Unreviewed advisories
+  fail the build.
+- Release files carry SHA-256 checksums and GitHub build provenance.
+
+This lowers the risk; it can't remove it. Pinned versions are only as
+trustworthy as they were when pinned, and this GitHub account is itself a
+target.
+
 ## What this fork changes
 
 | Area | Problem on Windows | Fix |
 | --- | --- | --- |
-| Keyfiles | `os.fchmod` does not exist before Python 3.13, so creating any wallet or key crashed | Skip the chmod; files under the user profile inherit an owner-only ACL |
+| Key permissions | `os.fchmod` is missing before Python 3.13, so creating a wallet crashed; and mode bits are ignored, so keys outside the user profile were readable by every local user | Give keyfiles, EVM keystores, the bridge token and new wallet folders an owner-only ACL |
+| Concurrent wallet writes | No `flock`, so two btcli processes could interleave a key pair's writes | Lock each wallet folder with a named mutex |
 | Text files | Default encoding is cp1252, so config, keystore and password files with non-ASCII text broke | Read and write as UTF-8 explicitly |
-| Piped passwords | `getpass` reads the console, never redirected stdin, so scripted input hung | Read the line from stdin when it is not a terminal |
+| Piped passwords | `getpass` reads the console, never redirected stdin; and `NUL` counts as a terminal, so `btcli … < NUL` hung | Read stdin as UTF-8 (EOF is an error, as on Linux); only a real console is treated as a terminal |
+| Redirected output | Pipes and files default to cp1252, so `btcli … > file` crashed on `τ` | Use UTF-8 for stdin, stdout and stderr |
+| Clipboard | Only macOS/Linux tools were known; `clip.exe` would also put secrets into clipboard history and cloud sync | Use the Win32 clipboard and mark secrets as excluded from history and sync |
 | Extension bridge | `os.kill(pid, 0)` *terminates* the process on Windows, so the status check killed the bridge; the daemon also stayed tied to the console | Probe with `OpenProcess`/`GetExitCodeProcess`; spawn with `DETACHED_PROCESS` |
-| Clipboard | Only macOS/Linux clipboard tools were known | Use `clip.exe` with UTF-16 input |
-| Redirected output | Pipes and files default to cp1252, so `btcli … > file` crashed on `τ` | Write stdout/stderr as UTF-8 |
-| Per-key password env vars | Names kept the drive colon and `\`, e.g. `BT_PW_C:\…` | Map every separator to `_` (Linux names unchanged) |
-| `--extension-browser` | Looked for Linux binaries on PATH, so it always fell back to the default browser | Find the browser via the registry's App Paths |
+| Per-key password env vars | Names kept the drive colon and `/`, e.g. `BT_PW_C:…` | Map them to `_` too (Linux and macOS names unchanged) |
+| `--extension-browser` | Looked for Linux binaries, so it always fell back to the default browser | Find the browser via the registry's App Paths, then PATH |
 | Wheels | No `bittensor-core` Windows wheel on PyPI | CI builds the abi3 wheel with MSVC and tests it on CPython 3.10, 3.12 and 3.13 |
 
 Mining and validating are still best done on Linux; this fork targets wallet,
