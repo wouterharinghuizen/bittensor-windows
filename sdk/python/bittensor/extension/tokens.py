@@ -7,6 +7,8 @@ import stat
 from pathlib import Path
 from typing import Optional
 
+from .._owner_only import restrict_to_owner
+
 DEFAULT_BRIDGE_TOKEN_PATH = Path.home() / ".bittensor" / "extension_bridge.token"
 
 
@@ -19,6 +21,7 @@ def write_bridge_token(token: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, stat.S_IRUSR | stat.S_IWUSR)
     with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        restrict_to_owner(path)  # mode bits only apply on POSIX
         handle.write(token)
 
 

@@ -28,6 +28,7 @@ from pathlib import Path
 from eth_account import Account
 from eth_account.signers.local import LocalAccount
 
+from .._owner_only import restrict_to_owner
 from ..masked_input import masked_input
 from ..wallets import DEFAULT_WALLET_PATH
 from .addresses import h160_to_ss58, normalize_h160
@@ -98,6 +99,7 @@ def write_keystore_file(path: Path, keystore: dict) -> None:
     content = json.dumps(keystore, indent=2) + "\n"
     fd = os.open(path, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, stat.S_IRUSR | stat.S_IWUSR)
     try:
+        restrict_to_owner(path)  # before any key bytes; mode bits only apply on POSIX
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             handle.write(content)
     except Exception:

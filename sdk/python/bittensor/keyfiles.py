@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import errno
 import os
-import re
 import sys
 import tempfile
 from pathlib import Path
 from typing import Callable
 
 from ._live import pause_live_display
+from ._owner_only import make_private_dir, restrict_to_owner
 from .masked_input import masked_input
 from .sp_core import (
     KeyfileError,
@@ -104,8 +104,9 @@ class Keyfile:
         return f"Keyfile(path={self.path!r}, name={self.name!r})"
 
     def env_var_name(self) -> str:
-        # Both separators and the drive colon, so Windows paths give a usable name.
-        normalized = re.sub(r"[\\/:.]", "_", self.path)
+        normalized = self.path.replace(os.sep, "_").replace(".", "_")
+        if os.name == "nt":  # "/" separates there too, and "C:" would put a colon in the name
+            normalized = normalized.replace("/", "_").replace(":", "_")
         return f"BT_PW_{normalized.upper()}"
 
     def exists_on_device(self) -> bool:
@@ -171,10 +172,9 @@ class Keyfile:
         tmp = Path(temporary)
         try:
             try:
-                # os.fchmod does not exist on Windows before Python 3.13. There
-                # the file is created under the user's profile and inherits an
-                # ACL that already limits access to that user.
-                if hasattr(os, "fchmod"):
+                if os.name == "nt":  # mode bits are ignored there; set the ACL
+                    restrict_to_owner(tmp)
+                else:
                     os.fchmod(fd, 0o600)
                 remaining = memoryview(data)
                 while remaining:
@@ -216,7 +216,7 @@ class Keyfile:
                 os.close(directory)
 
     def make_dirs(self) -> None:
-        Path(self.path).parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        make_private_dir(Path(self.path).parent)
 
     def is_encrypted(self) -> bool:
         if not self.exists_on_device() or not self.is_readable():
