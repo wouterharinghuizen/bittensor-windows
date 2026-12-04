@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 import urllib.request
@@ -99,6 +100,9 @@ def main() -> int:
         else:
             verdict, failed = "FAIL: unreviewed", True
         print(f"{vuln_id:22} {', '.join(where)}\n    {detail.get('summary', '')}\n    -> {verdict}")
+        if verdict.startswith(("FAIL", "MALICIOUS")) and os.getenv("GITHUB_ACTIONS"):
+            # Annotations show on the run page, unlike logs, without signing in.
+            print(f"::error title={vuln_id}::{', '.join(where)}: {detail.get('summary', '')}")
     print("audit FAILED" if failed else "audit passed")
     return 1 if failed else 0
 
