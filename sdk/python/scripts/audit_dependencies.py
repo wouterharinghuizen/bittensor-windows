@@ -9,7 +9,7 @@ and the build tools that run with write access to it. ``--cargo-tree`` is
 crates actually compiled into bittensor-core for this platform.
 
 Fails on any malicious-package report, and on any vulnerability not listed in
-REVIEWED with the reason it doesn't reach btcli. Advisories that only say a crate
+REVIEWED with the reason the affected code doesn't handle btcli's secrets. Advisories that only say a crate
 is unmaintained or deprecated are printed but don't fail.
 """
 
@@ -35,6 +35,10 @@ REVIEWED = {
     "RUSTSEC-2026-0386": "tokio AsyncFd: Unix-only API, unused",
     "RUSTSEC-2026-0620": "curve25519-dalek AVX-512 backend: needs nightly, not compiled",
     "RUSTSEC-2026-0204": "crossbeam-epoch fmt::Pointer on invalid pointers: never formatted",
+    "RUSTSEC-2026-0387": (
+        "crypto-bigint timing, via sp-core's k256: with std, sp-core signs and derives "
+        "ECDSA keys with the C secp256k1 library; its k256 paths are no_std (Wasm) only"
+    ),
 }
 
 
