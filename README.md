@@ -1,5 +1,8 @@
 # Bittensor for Windows
 
+[![Windows CI](https://github.com/wouterharinghuizen/bittensor-windows/actions/workflows/windows.yml/badge.svg)](https://github.com/wouterharinghuizen/bittensor-windows/actions/workflows/windows.yml)
+[![Latest release](https://img.shields.io/github/v/release/wouterharinghuizen/bittensor-windows?include_prereleases&sort=date)](https://github.com/wouterharinghuizen/bittensor-windows/releases)
+
 A fork of the [Bittensor monorepo](https://github.com/RaoFoundation/subtensor)
 that runs the Python SDK and **`btcli` natively on Windows — no WSL needed**.
 
@@ -18,17 +21,38 @@ tracks upstream unchanged.
 
 ## Install on Windows
 
-You need Python 3.10–3.13 (64-bit) from [python.org](https://www.python.org/downloads/windows/).
+You need 64-bit Python 3.10–3.13. If `py --version` doesn't print one, install
+it from [python.org](https://www.python.org/downloads/windows/) or with
+`winget install Python.Python.3.12`, then open a new terminal.
 
 **From a release (recommended).** Each release has a `requirements.txt` that
 pins the two wheels and every dependency by SHA-256, so pip installs exactly
-the audited set and nothing else:
+the audited set and nothing else. In PowerShell:
 
 ```powershell
 py -m venv $HOME\.bittensor\venv
 & $HOME\.bittensor\venv\Scripts\python.exe -m pip install --require-hashes -r https://github.com/wouterharinghuizen/bittensor-windows/releases/latest/download/requirements.txt
 & $HOME\.bittensor\venv\Scripts\btcli.exe --version
 ```
+
+To run `btcli` from any terminal, put a small launcher on your PATH. This
+exposes only `btcli`, not the virtual environment's `python`:
+
+```powershell
+$bin = "$HOME\.bittensor\bin"
+New-Item -ItemType Directory -Force $bin | Out-Null
+Set-Content "$bin\btcli.cmd" '@"%USERPROFILE%\.bittensor\venv\Scripts\btcli.exe" %*' -Encoding ascii
+$path = [Environment]::GetEnvironmentVariable("Path", "User")
+if (($path -split ";") -notcontains $bin) { [Environment]::SetEnvironmentVariable("Path", "$path;$bin", "User") }
+```
+
+Open a new terminal and `btcli --version` works anywhere.
+
+**Updating:** run the `pip install` line again with `--force-reinstall` added
+(Windows releases of the same upstream version share a version number, so
+`--upgrade` alone would keep the old files). To start clean instead, delete
+`$HOME\.bittensor\venv` and install again. Your wallets are in
+`$HOME\.bittensor\wallets` and aren't touched either way.
 
 To check that a release file was built by this repository's CI from its
 public source, download it and run
@@ -63,6 +87,40 @@ $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 icacls "D:\path\to\wallets" /inheritance:r /grant:r "*${me}:(OI)(CI)F"
 ```
 
+## First steps
+
+```powershell
+btcli subnets list                  # read-only, no wallet needed
+btcli wallet create -w main         # coldkey + hotkey; asks for a password
+btcli wallet balance -w main
+btcli stake add --help              # every command documents its options
+btcli subnets list -n test          # the same against testnet
+```
+
+`wallet create` prints each key's mnemonic once. Write it down offline: it is
+the only way to recover the key. Commands take the same options as upstream
+`btcli`, so the [CLI docs](https://bittensor.com/docs/cli) apply as written.
+Add `--dry-run` to any transaction to preview its fee and effect first.
+
+### Troubleshooting
+
+- **`btcli` is not recognized:** open a new terminal after adding the launcher
+  to PATH, or call `$HOME\.bittensor\venv\Scripts\btcli.exe` directly.
+- **Unlocking without a prompt (scripts, scheduled tasks):** put the password
+  in a file only you can read and pass `--wallet-password-file <file>`. Files
+  saved as UTF-8 work with or without a byte order mark. Avoid piping it from
+  Windows PowerShell 5.1: it sends text to programs as ASCII, so characters
+  like `é` arrive as `?`.
+- **`pip` refuses a package with a hash mismatch:** don't work around it. It
+  means the file isn't the one the release was audited with; please
+  [open an issue](https://github.com/wouterharinghuizen/bittensor-windows/issues).
+- **Anything else:** run the command again with `-vv` and include that output
+  in an issue, after checking it for addresses or anything else you'd rather
+  keep private. Problems that also happen on Linux or macOS belong
+  [upstream](https://github.com/RaoFoundation/subtensor/issues).
+- **Security problems:** report them privately, as described in
+  [SECURITY.md](./SECURITY.md), not in a public issue.
+
 ## Supply chain
 
 - Installs are hash-pinned (above). A compromised or hijacked new release of
@@ -85,7 +143,7 @@ target.
 | --- | --- | --- |
 | Key permissions | `os.fchmod` is missing before Python 3.13, so creating a wallet crashed; and mode bits are ignored, so keys outside the user profile were readable by every local user | Give keyfiles, EVM keystores, the bridge token and new wallet folders an owner-only ACL |
 | Concurrent wallet writes | No `flock`, so two btcli processes could interleave a key pair's writes | Lock each wallet folder with a named mutex |
-| Text files | Default encoding is cp1252, so config, keystore and password files with non-ASCII text broke | Read and write as UTF-8 explicitly |
+| Text files | Default encoding is cp1252, so config, keystore and password files with non-ASCII text broke | Read and write as UTF-8 explicitly; files you write yourself (password files, keystores, config, call arguments) may start with the byte order mark Windows tools add |
 | Piped passwords | `getpass` reads the console, never redirected stdin; and `NUL` counts as a terminal, so `btcli … < NUL` hung | Read stdin as UTF-8 (EOF is an error, as on Linux); only a real console is treated as a terminal |
 | Redirected output | Pipes and files default to cp1252, so `btcli … > file` crashed on `τ` | Use UTF-8 for stdin, stdout and stderr |
 | Clipboard | Only macOS/Linux tools were known; `clip.exe` would also put secrets into clipboard history and cloud sync | Use the Win32 clipboard and mark secrets as excluded from history and sync |
