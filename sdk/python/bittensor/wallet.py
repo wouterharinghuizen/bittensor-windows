@@ -15,6 +15,7 @@ try:
 except ImportError:  # pragma: no cover - Windows uses the in-process lock.
     fcntl = None
 
+from ._owner_only import make_private_dir
 from .keyfiles import Keyfile, Keypair
 from .sp_core import (
     CRYPTO_SR25519,
@@ -30,10 +31,40 @@ _DIRECTORY_LOCKS_GUARD = threading.Lock()
 _DIRECTORY_LOCK_DEPTH = threading.local()
 
 
+class _WindowsMutex:
+    """Cross-process lock for a wallet directory: Windows can't flock a directory.
+
+    A named mutex leaves no file behind, and the OS releases it if the holder dies.
+    """
+
+    def __init__(self, directory: Path):
+        import ctypes
+        import hashlib
+
+        self._kernel32 = kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.CreateMutexW.restype = ctypes.c_void_p
+        kernel32.WaitForSingleObject.restype = ctypes.c_uint32
+        name = rf"Local\btwallet-{hashlib.sha256(str(directory).lower().encode()).hexdigest()}"
+        self._handle = ctypes.c_void_p(kernel32.CreateMutexW(None, False, name))
+        if not self._handle:
+            raise ctypes.WinError(ctypes.get_last_error())
+        # Short slices keep Ctrl+C working; an abandoned mutex (0x80) is acquired too.
+        while (result := kernel32.WaitForSingleObject(self._handle, 200)) == 0x102:  # TIMEOUT
+            pass
+        if result == 0xFFFFFFFF:  # WAIT_FAILED: never proceed unlocked
+            error = ctypes.get_last_error()
+            kernel32.CloseHandle(self._handle)
+            raise ctypes.WinError(error)
+
+    def release(self) -> None:
+        self._kernel32.ReleaseMutex(self._handle)
+        self._kernel32.CloseHandle(self._handle)
+
+
 @contextmanager
 def _wallet_directory_lock(directory: Path):
     """Serialize cooperating writers without adding another wallet file."""
-    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    make_private_dir(directory)
     directory = directory.resolve()
     with _DIRECTORY_LOCKS_GUARD:
         lock = _DIRECTORY_LOCKS.setdefault(directory, threading.RLock())
@@ -43,7 +74,7 @@ def _wallet_directory_lock(directory: Path):
             depths = {}
             _DIRECTORY_LOCK_DEPTH.depths = depths
         depth = depths.get(directory, 0)
-        fd = None
+        fd = mutex = None
         if depth == 0 and fcntl is not None:
             fd = os.open(directory, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
             try:
@@ -51,6 +82,8 @@ def _wallet_directory_lock(directory: Path):
             except BaseException:
                 os.close(fd)
                 raise
+        elif depth == 0 and os.name == "nt":
+            mutex = _WindowsMutex(directory)
         depths[directory] = depth + 1
         try:
             yield
@@ -62,6 +95,8 @@ def _wallet_directory_lock(directory: Path):
                         fcntl.flock(fd, fcntl.LOCK_UN)
                     finally:
                         os.close(fd)
+                if mutex is not None:
+                    mutex.release()
             else:
                 depths[directory] = depth
 
