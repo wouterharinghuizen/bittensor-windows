@@ -9,8 +9,9 @@ and the build tools that run with write access to it. ``--cargo-tree`` is
 crates actually compiled into bittensor-core for this platform.
 
 Fails on any malicious-package report, and on any vulnerability not listed in
-REVIEWED with the reason the affected code doesn't handle btcli's secrets. Advisories that only say a crate
-is unmaintained or deprecated are printed but don't fail.
+REVIEWED with the reason the affected code doesn't handle btcli's secrets.
+Advisories that only say a crate is unmaintained or deprecated are printed but
+don't fail.
 """
 
 from __future__ import annotations
