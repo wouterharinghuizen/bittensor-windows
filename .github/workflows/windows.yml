@@ -3,14 +3,22 @@ name: Windows
 # Native Windows (no WSL) build and test of the Bittensor SDK and btcli.
 #
 # PyPI ships bittensor-core wheels for Linux and macOS only, so this workflow
-# builds the abi3 wheel with MSVC, builds the pure-Python SDK wheel, installs
-# both on several CPython versions and drives btcli end to end.
+# builds the abi3 wheel with MSVC and the pure-Python SDK wheel, installs them
+# the way the README does on several CPython versions, and drives btcli end to
+# end. Linux runs the same build and unit tests as a baseline, so a Windows
+# failure can be told apart from one upstream has too.
+#
+# Supply chain: actions are pinned to commit SHAs, Python tools and packages to
+# SHA-256 hashes and crates to Cargo.lock; every build audits the shipped
+# dependencies against OSV, and releases carry checksums and build provenance.
 
 on:
   push:
     branches: [main]
     tags: ["v*"]
   pull_request:
+  schedule:
+    - cron: "17 6 * * 1" # weekly, so new advisories against pinned deps surface
   workflow_dispatch:
 
 permissions:
@@ -22,93 +30,120 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  # Upstream unit tests that fail on CPython 3.10 on Linux as well as Windows
-  # (see the Linux baseline job), so they are not Windows issues. The timeout
-  # test expects the builtin TimeoutError, which asyncio only raises from 3.11.
+  # Upstream unit tests that fail on CPython 3.10 on Linux as well as Windows,
+  # so they are not Windows issues. The timeout test expects the builtin
+  # TimeoutError, which asyncio only raises from 3.11.
   PY310_DESELECT: >-
     --deselect "tests/unit/test_wallet_address_status.py::test_registration_timeout_cancels_work_and_closes_connection"
     --deselect "tests/unit/test_wallet_registration.py::test_registering_target_wallet_never_opens_its_private_keys"
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   build:
-    name: Build wheels
-    runs-on: windows-latest
+    name: Build / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 120
-    env:
-      # openssl-src (vendored OpenSSL for fernet) needs a full Perl; the Git for
-      # Windows perl that can shadow it on PATH lacks the modules Configure uses.
-      OPENSSL_SRC_PERL: C:\Strawberry\perl\bin\perl.exe
-    defaults:
-      run:
-        shell: pwsh
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
 
       - name: Install pinned Rust toolchain
         run: rustup toolchain install # reads rust-toolchain.toml
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: windows-cargo-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
-          restore-keys: windows-cargo-
+          key: ${{ runner.os }}-cargo-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: ${{ runner.os }}-cargo-
 
-      - name: Install build tools
-        run: python -m pip install --upgrade pip "maturin>=1.7,<2.0"
+      - name: Install pinned build tools
+        run: python -m pip install --require-hashes -r .github/ci-tools.txt
 
-      - name: Build bittensor-core (abi3, MSVC)
-        run: maturin build --release -m sdk/bittensor-core-py/Cargo.toml --out dist
+      - name: Use Strawberry Perl for vendored OpenSSL
+        if: runner.os == 'Windows'
+        # openssl-src needs a full Perl; Git for Windows' perl, which can shadow
+        # it on PATH, lacks modules its Configure uses.
+        run: echo 'OPENSSL_SRC_PERL=C:\Strawberry\perl\bin\perl.exe' >> "$GITHUB_ENV"
+
+      - name: Build bittensor-core (abi3)
+        run: maturin build --release --locked -m sdk/bittensor-core-py/Cargo.toml --out dist
 
       - name: Build bittensor SDK + btcli
-        run: python -m pip wheel ./sdk/python --no-deps -w dist
+        run: python -m pip wheel ./sdk/python --no-deps --no-build-isolation -w dist
 
-      - uses: actions/upload-artifact@v4
+      - name: Lock runtime dependencies with hashes
+        working-directory: sdk/python
+        run: >-
+          uv export --locked --no-dev --no-emit-project --no-emit-package bittensor-core
+          -o ../../dist/requirements-runtime.txt
+
+      - name: Audit shipped dependencies (vulnerabilities and malicious packages)
+        run: |
+          cargo tree --locked -p bittensor-core-py -e normal,build --prefix none -f "{p}" > cargo-tree.txt
+          python sdk/python/scripts/audit_dependencies.py \
+            --requirements dist/requirements-runtime.txt --requirements .github/ci-tools.txt \
+            --cargo-tree cargo-tree.txt
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: windows-wheels
-          path: dist/*.whl
+          name: wheels-${{ runner.os }}
+          path: dist/*
           if-no-files-found: error
 
   test:
-    name: Test / Python ${{ matrix.python-version }}
+    name: Test / ${{ matrix.os }} / Python ${{ matrix.python-version }}
     needs: build
-    runs-on: windows-latest
-    timeout-minutes: 30
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
+        os: [windows-latest]
         python-version: ["3.10", "3.12", "3.13"]
-    defaults:
-      run:
-        shell: pwsh
+        include:
+          - { os: ubuntu-latest, python-version: "3.10" }
+          - { os: ubuntu-latest, python-version: "3.12" }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: windows-wheels
+          name: wheels-${{ runner.os }}
           path: dist
 
-      - name: Install wheels
+      - name: Install from the hash-pinned dependency set
         run: |
-          python -m pip install --upgrade pip
-          python -m pip install (Get-ChildItem dist\bittensor_core-*.whl).FullName
-          python -m pip install (Get-ChildItem dist\bittensor-*.whl).FullName
+          python -m pip install --require-hashes -r dist/requirements-runtime.txt
+          python -m pip install --no-deps dist/*.whl
+          python -m pip check
 
       - name: btcli smoke test (offline)
+        if: runner.os == 'Windows'
         run: python sdk/python/scripts/windows_smoke_test.py
 
       - name: btcli smoke test (finney)
+        if: runner.os == 'Windows'
         run: python sdk/python/scripts/windows_smoke_test.py --network
 
       - name: Unit tests
@@ -116,73 +151,50 @@ jobs:
         run: |
           # Upstream's own CI tests against uv.lock; newer releases of some
           # dependencies (e.g. websockets 16.1) change behaviour the tests pin.
-          python -m pip install uv
-          uv export --locked --no-hashes --all-groups --no-emit-project --no-emit-package bittensor-core -o locked-requirements.txt
-          python -m pip install -r locked-requirements.txt
-          python -m pytest tests/unit -q -n auto -p no:cacheprovider ${{ matrix.python-version == '3.10' && env.PY310_DESELECT || '' }}
-
-  # The same unit-test command on Linux, so a Windows failure can be told
-  # apart from one that also happens upstream with this Python/dependency set.
-  linux-baseline:
-    name: Linux baseline / Python ${{ matrix.python-version }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        python-version: ["3.10", "3.12"]
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python-version }}
-
-      - name: Install pinned Rust toolchain
-        run: rustup toolchain install
-
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: linux-cargo-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
-          restore-keys: linux-cargo-
-
-      - name: Build and install wheels
-        run: |
-          python -m pip install --upgrade pip "maturin>=1.7,<2.0"
-          maturin build --release -m sdk/bittensor-core-py/Cargo.toml --out dist
-          python -m pip install dist/bittensor_core-*.whl
-          python -m pip install ./sdk/python
-
-      - name: Unit tests
-        working-directory: sdk/python
-        run: |
-          # Upstream's own CI tests against uv.lock; newer releases of some
-          # dependencies (e.g. websockets 16.1) change behaviour the tests pin.
-          python -m pip install uv
-          uv export --locked --no-hashes --all-groups --no-emit-project --no-emit-package bittensor-core -o locked-requirements.txt
-          python -m pip install -r locked-requirements.txt
+          # uv installs it: pip's hash mode rejects the export's coverage[toml] extra.
+          python -m pip install --require-hashes -r ../../.github/ci-tools.txt
+          uv export --locked --all-groups --no-emit-project --no-emit-package bittensor-core -o locked-requirements.txt
+          uv pip install --system --require-hashes -r locked-requirements.txt
           python -m pytest tests/unit -q -n auto -p no:cacheprovider ${{ matrix.python-version == '3.10' && env.PY310_DESELECT || '' }}
 
   release:
-    name: Attach wheels to release
+    name: Publish release
     if: startsWith(github.ref, 'refs/tags/v')
     needs: test
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: windows-wheels
+          name: wheels-Windows
           path: dist
+
+      - name: Write the one-file, hash-pinned install list
+        working-directory: dist
+        run: |
+          url="https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME"
+          {
+            cat requirements-runtime.txt
+            for wheel in bittensor_core-*.whl bittensor-*.whl; do
+              name=${wheel%%-[0-9]*}
+              echo "${name//_/-} @ $url/$wheel --hash=sha256:$(sha256sum "$wheel" | cut -d' ' -f1)"
+            done
+          } > requirements.txt
+          sha256sum *.whl requirements.txt > SHA256SUMS
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/*.whl
+            dist/requirements.txt
+
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
         run: >-
-          gh release create "$GITHUB_REF_NAME" dist/*.whl
+          gh release create "$GITHUB_REF_NAME" dist/*.whl dist/requirements.txt dist/SHA256SUMS
           --repo "$GITHUB_REPOSITORY" --generate-notes
           --title "$GITHUB_REF_NAME (Windows wheels)"
