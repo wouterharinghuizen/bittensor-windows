@@ -556,9 +556,12 @@ def _warn_if_legacy_config() -> None:
 def main() -> None:
     from bittensor.wallets import is_bittensor_address
 
-    if sys.platform == "win32":  # redirected output defaults to cp1252, which can't encode τ
-        for stream in (sys.stdout, sys.stderr):
-            stream.reconfigure(encoding="utf-8")
+    if sys.platform == "win32":
+        # Redirected streams default to the ANSI code page: output can't encode τ,
+        # and a piped password would decode differently from a typed one.
+        for stream in (sys.stdin, sys.stdout, sys.stderr):
+            if hasattr(stream, "reconfigure"):  # None under pythonw
+                stream.reconfigure(encoding="utf-8-sig" if stream is sys.stdin else "utf-8")
     _warn_if_legacy_cli_installed()
     _warn_if_legacy_config()
     argv = sys.argv[1:]

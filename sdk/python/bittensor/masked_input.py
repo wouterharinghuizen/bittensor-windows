@@ -37,10 +37,13 @@ def masked_input(prompt: str) -> str:
     for the duration so each ``*`` stays on one line.
     """
     with pause_live_display():
-        if not sys.stdin.isatty():
+        if not _stdin_is_terminal():
             if sys.platform == "win32":  # getpass reads the console there, not piped stdin
                 _echo(prompt + "\n")
-                return sys.stdin.readline().rstrip("\r\n")
+                line = sys.stdin.readline()
+                if not line:  # like getpass: an exhausted pipe is not an empty password
+                    raise EOFError
+                return line.rstrip("\r\n")
             return getpass.getpass(prompt)
         if sys.platform == "win32":
             return _masked_input_windows(prompt)
@@ -48,6 +51,20 @@ def masked_input(prompt: str) -> str:
             return _masked_input_posix(prompt)
         except (termios.error, OSError):
             return getpass.getpass(prompt)
+
+
+def _stdin_is_terminal() -> bool:
+    if not sys.stdin.isatty():
+        return False
+    if sys.platform != "win32":
+        return True
+    # isatty() is also true for NUL; only a console has a console mode. Without
+    # this, `btcli … < NUL` would block forever in getwch().
+    import ctypes
+
+    handle = msvcrt.get_osfhandle(sys.stdin.fileno())
+    mode = ctypes.c_ulong()
+    return bool(ctypes.windll.kernel32.GetConsoleMode(ctypes.c_void_p(handle), ctypes.byref(mode)))
 
 
 def _erase_stars(count: int) -> None:
