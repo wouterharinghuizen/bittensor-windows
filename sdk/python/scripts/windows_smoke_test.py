@@ -83,7 +83,8 @@ def main() -> None:
             BTCLI_MULTISIGS_PATH=os.path.join(tmp, "multisigs.json"),
         )
         password_file = os.path.join(tmp, "password.txt")
-        with open(password_file, "w", encoding="utf-8") as handle:
+        # With a byte order mark, as Windows PowerShell 5.1 and older Notepad write it.
+        with open(password_file, "w", encoding="utf-8-sig") as handle:
             handle.write(PASSWORD)
 
         step("btcli --version / --help")
