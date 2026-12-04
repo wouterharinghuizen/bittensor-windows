@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import sys
+import time
 
 from .output import STYLE_WARNING, Output
 
@@ -19,7 +21,13 @@ _CLIPBOARD_COMMANDS: tuple[tuple[str, ...], ...] = (
     ("wl-copy",),
     ("xclip", "-selection", "clipboard"),
     ("xsel", "--clipboard", "--input"),
-    ("clip",),  # Windows
+)
+# Windows formats that keep a secret out of clipboard history (Win+V) and
+# cloud clipboard sync; clip.exe can't set them.
+_WINDOWS_PRIVATE_FORMATS = (
+    "ExcludeClipboardContentFromMonitorProcessing",
+    "CanIncludeInClipboardHistory",
+    "CanUploadToCloudClipboard",
 )
 
 
@@ -43,15 +51,15 @@ def warn_argv_secrets(output: Output, provided: dict[str, object]) -> None:
 
 def copy_to_clipboard(text: str) -> bool:
     """Copy ``text`` to the system clipboard; True when a tool succeeded."""
+    if sys.platform == "win32":
+        return _copy_to_windows_clipboard(text)
     for command in _CLIPBOARD_COMMANDS:
         if shutil.which(command[0]) is None:
             continue
         try:
-            # clip.exe needs UTF-16 for non-ASCII text; a BOM would be pasted too.
-            payload = text.encode("utf-16-le") if command[0] == "clip" else text.encode()
             subprocess.run(
                 command,
-                input=payload,
+                input=text.encode(),
                 check=True,
                 capture_output=True,
                 timeout=10,
@@ -60,6 +68,52 @@ def copy_to_clipboard(text: str) -> bool:
             continue
         return True
     return False
+
+
+def _copy_to_windows_clipboard(text: str) -> bool:
+    import ctypes
+    from ctypes import wintypes
+
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.GlobalAlloc.restype = kernel32.GlobalLock.restype = ctypes.c_void_p
+    kernel32.GlobalAlloc.argtypes = [wintypes.UINT, ctypes.c_size_t]
+    kernel32.GlobalLock.argtypes = kernel32.GlobalUnlock.argtypes = [ctypes.c_void_p]
+    kernel32.GlobalFree.argtypes = [ctypes.c_void_p]
+    user32.SetClipboardData.argtypes = [wintypes.UINT, ctypes.c_void_p]
+    user32.SetClipboardData.restype = ctypes.c_void_p
+
+    def put(clipboard_format: int, data: bytes) -> None:
+        memory = kernel32.GlobalAlloc(0x0002, len(data))  # GMEM_MOVEABLE
+        pointer = memory and kernel32.GlobalLock(memory)
+        if not pointer:
+            error = ctypes.get_last_error()
+            kernel32.GlobalFree(memory)
+            raise ctypes.WinError(error)
+        ctypes.memmove(pointer, data, len(data))
+        kernel32.GlobalUnlock(memory)
+        if not user32.SetClipboardData(clipboard_format, memory):  # owns memory on success
+            kernel32.GlobalFree(memory)
+            raise ctypes.WinError(ctypes.get_last_error())
+
+    # Another app may hold the clipboard for a moment; giving up would print the secret.
+    for _ in range(20):
+        if user32.OpenClipboard(None):
+            break
+        time.sleep(0.05)
+    else:
+        return False
+    try:
+        user32.EmptyClipboard()
+        put(13, (text + "\0").encode("utf-16-le"))  # CF_UNICODETEXT
+        for name in _WINDOWS_PRIVATE_FORMATS:
+            put(user32.RegisterClipboardFormatW(name), bytes(4))  # DWORD 0
+    except OSError:
+        user32.EmptyClipboard()  # never leave the secret without its privacy flags
+        return False
+    finally:
+        user32.CloseClipboard()
+    return True
 
 
 def copy_secret_to_clipboard(output: Output, text: str, label: str) -> bool:
@@ -71,8 +125,9 @@ def copy_secret_to_clipboard(output: Output, text: str, label: str) -> bool:
     if copy_to_clipboard(text):
         output.message(f"{label} copied to clipboard (not printed)")
         return True
+    tools = "Windows clipboard" if sys.platform == "win32" else "pbcopy, wl-copy, xclip, or xsel"
     output.message(
-        f"[{STYLE_WARNING}]warning:[/{STYLE_WARNING}] no clipboard tool found "
-        "(pbcopy, wl-copy, xclip, or xsel) — printing instead"
+        f"[{STYLE_WARNING}]warning:[/{STYLE_WARNING}] no clipboard available ({tools}) — "
+        "printing instead"
     )
     return False
